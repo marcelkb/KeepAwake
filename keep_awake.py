@@ -111,11 +111,6 @@ def keep_awake(icon):
         else:
             logger.info(f"working: {working} and stop event not set.")
 
-        # If icon object exists but tray is gone → restart it
-        if icon and not icon.visible:
-            logger.info("Explorer restarted? → restoring tray icon")
-            restart_icon()
-
         logger.info(f"Sleep {CHECK_INTERVAL}s")
         # Wait, but allow early exit
         stop_event.wait(CHECK_INTERVAL)
@@ -200,22 +195,11 @@ def on_exit(icon, item):
     logger.info("Exiting KeepAwake")
 
 
-def restart_icon():
-    global icon
-    logger.info("restart tray icon")
-    if icon:
-        try:
-            icon.stop()
-        except Exception:
-            pass
-    run_tray(start_worker=False)
-
-
 def update_status(icon):
     icon.title = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
 
 # --- Tray runner ---
-def run_tray(start_worker=True):
+def run_tray():
     global icon, worker_thread
     logger.info("run_tray()")
     icon = pystray.Icon(
@@ -232,28 +216,11 @@ def run_tray(start_worker=True):
     update_status(icon)  # set initial status
 
     # Start worker only once
-    if start_worker and worker_thread is None:
+    if worker_thread is None:
         logger.info("starting worker thread")
         worker_thread = threading.Thread(target=keep_awake, args=(icon,), daemon=True)
         worker_thread.start()
     icon.run()
 
-# def explorer_monitor():
-#     while True:
-#         # Look for the "Shell_TrayWnd" window (taskbar)
-#         hwnd = win32gui.FindWindow("Shell_TrayWnd", None)
-#         if hwnd == 0:  # Explorer not running
-#             time.sleep(2)
-#             continue
-#
-#         # If icon object exists but tray is gone → restart it
-#         if icon and not icon.visible:
-#             logger.info("Explorer restarted → restoring tray icon")
-#             restart_icon()
-#
-#         time.sleep(5)
-
 if __name__ == "__main__":
-    #logger.info("starting explorer monitor")
     run_tray()
-    #threading.Thread(target=explorer_monitor, daemon=True).start()
