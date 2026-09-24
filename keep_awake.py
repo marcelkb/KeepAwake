@@ -5,6 +5,8 @@ import subprocess
 import sys
 import threading
 import time
+import tkinter
+from tkinter import simpledialog
 
 from loguru import logger
 import pystray
@@ -227,6 +229,23 @@ def cancel_sleep_timer(icon):
 def make_sleep_timer_action(minutes):
     return lambda icon, item: start_sleep_timer(icon, minutes)
 
+def ask_sleep_timer_minutes():
+    """Asks for a custom countdown in minutes, None if cancelled."""
+    root = tkinter.Tk()
+    root.withdraw()
+    minutes = simpledialog.askinteger("KeepAwake", "Put the PC to sleep in how many minutes?",
+                                      parent=root, minvalue=1, maxvalue=24 * 60)
+    root.destroy()
+    return minutes
+
+def on_custom_sleep_timer(icon, item):
+    # the dialog blocks, so it gets its own thread instead of freezing the tray
+    def ask():
+        minutes = ask_sleep_timer_minutes()
+        if minutes:
+            start_sleep_timer(icon, minutes)
+    threading.Thread(target=ask, daemon=True).start()
+
 # --- Tray menu actions ---
 def on_start(icon, item):
     global working
@@ -305,6 +324,7 @@ def run_tray():
             pystray.MenuItem("Force", on_force),
             pystray.MenuItem("Sleep timer", pystray.Menu(
                 *(pystray.MenuItem(f"{minutes} min", make_sleep_timer_action(minutes)) for minutes in SLEEP_TIMER_PRESETS_MIN),
+                pystray.MenuItem("Custom...", on_custom_sleep_timer),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Cancel", lambda icon, item: cancel_sleep_timer(icon),
                                  enabled=lambda item: sleep_timer_end is not None)
