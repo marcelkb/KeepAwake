@@ -176,13 +176,12 @@ def on_force(icon, item):
     global working
     global last_state
     logger.info("on_force")
-    if working is True:
-        working = False
-        disable_sleep()
-        last_state = "awake"
-        icon.icon = ICON_FORCE
-        update_status(icon)
-        logger.info("KeepAwake force activated")
+    working = False
+    disable_sleep()
+    last_state = "awake"
+    icon.icon = ICON_FORCE
+    update_status(icon)
+    logger.info("KeepAwake force activated")
 
 def on_stop(icon, item):
     global working
