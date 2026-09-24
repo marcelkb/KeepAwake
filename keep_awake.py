@@ -1,8 +1,10 @@
 import ctypes
 import datetime
+import math
 import subprocess
 import sys
 import threading
+import time
 
 from loguru import logger
 import pystray
@@ -26,7 +28,7 @@ if CONFIG_FILE.exists():
     with open(CONFIG_FILE, "r") as f:
         config = json.load(f)
 else:
-    config = {"start_hour": 8, "end_hour": 18,   "sleep_after_min": 30, "check_interval_sec": 300, "disable_if_workstation_locked": False}
+    config = {"start_hour": 8, "end_hour": 18,   "sleep_after_min": 30, "check_interval_sec": 300, "disable_if_workstation_locked": False, "sleep_timer_presets_min": [15, 30, 60, 90, 120]}
     with open(CONFIG_FILE, "w") as f:
         json.dump(config, f, indent=4)
 
@@ -36,6 +38,7 @@ END_HOUR = config.get("end_hour", 18)
 SLEEP_AFTER_MIN = config.get("sleep_after_min", 30)
 CHECK_INTERVAL = config.get("check_interval_sec", 300)
 DISABLE_IF_WORKSTATION_LOCKED = config.get("disable_if_workstation_locked", False)
+SLEEP_TIMER_PRESETS_MIN = config.get("sleep_timer_presets_min", [15, 30, 60, 90, 120])
 
 # --- Sleep control ---
 working = True  # whether we keep the PC awake
@@ -152,6 +155,78 @@ def is_workstation_locked():
 #     return win32api.PostMessage(win32con.HWND_BROADCAST,
 #                             win32con.WM_SYSCOMMAND, win32con.SC_MONITORPOWER, 2)
 
+# --- Sleep timer ---
+POWER_PLATFORM_INFORMATION = 66  # POWER_INFORMATION_LEVEL values from winnt.h
+POWER_SCREEN_OFF = 73
+
+sleep_timer_end = None  # time.time() at which the PC goes to sleep, None if no timer runs
+sleep_timer_cancel = None  # cancel event of the running timer thread
+
+def is_modern_standby():
+    """True on Modern Standby (S0 low power idle) PCs, where SetSuspendState does nothing."""
+    aoac = ctypes.c_ubyte(0)
+    ctypes.windll.ntdll.NtPowerInformation(POWER_PLATFORM_INFORMATION, None, 0, ctypes.byref(aoac), 1)
+    return bool(aoac.value)
+
+def put_pc_to_sleep():
+    """Send the PC to sleep the way the start menu does."""
+    if is_modern_standby():
+        # what the power button does on S0 systems, same fix as Open-Shell issue #719
+        ok = ctypes.windll.ntdll.NtPowerInformation(POWER_SCREEN_OFF, None, 0, None, 0) == 0
+    else:
+        ok = bool(ctypes.windll.powrprof.SetSuspendState(False, False, False))
+    if ok:
+        logger.info("💤 Sleep timer expired, PC sent to sleep")
+    else:
+        logger.error("❌ Sleep timer expired, but sending the PC to sleep failed")
+    return ok
+
+def sleep_timer_text():
+    end = sleep_timer_end
+    if end is None:
+        return ""
+    remaining = max(0, math.ceil(end - time.time()))
+    hours, rest = divmod(remaining, 3600)
+    minutes, seconds = divmod(rest, 60)
+    clock = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes:02}:{seconds:02}"
+    return f"Sleep in {clock} (at {datetime.datetime.fromtimestamp(end):%H:%M})"
+
+def run_sleep_timer(icon, cancel, end):
+    global sleep_timer_end, sleep_timer_cancel
+    while not cancel.wait(1):
+        if time.time() >= end:
+            if sleep_timer_cancel is cancel:
+                sleep_timer_end = None
+                sleep_timer_cancel = None
+            update_status(icon)
+            put_pc_to_sleep()
+            return
+        update_status(icon)
+
+def start_sleep_timer(icon, minutes):
+    global sleep_timer_end, sleep_timer_cancel
+    if sleep_timer_cancel:
+        sleep_timer_cancel.set()  # a new timer replaces the running one
+    sleep_timer_cancel = threading.Event()
+    sleep_timer_end = time.time() + minutes * 60
+    threading.Thread(target=run_sleep_timer, args=(icon, sleep_timer_cancel, sleep_timer_end), daemon=True).start()
+    update_status(icon)
+    logger.info(f"⏳ Sleep timer started\n"
+                f"minutes: {minutes}\n"
+                f"sleep at: {datetime.datetime.fromtimestamp(sleep_timer_end):%H:%M:%S}")
+
+def cancel_sleep_timer(icon):
+    global sleep_timer_end, sleep_timer_cancel
+    if sleep_timer_cancel:
+        sleep_timer_cancel.set()
+    sleep_timer_end = None
+    sleep_timer_cancel = None
+    update_status(icon)
+    logger.info("🛑 Sleep timer cancelled")
+
+def make_sleep_timer_action(minutes):
+    return lambda icon, item: start_sleep_timer(icon, minutes)
+
 # --- Tray menu actions ---
 def on_start(icon, item):
     global working
@@ -202,20 +277,38 @@ def on_exit(icon, item):
 
 
 def update_status(icon):
-    icon.title = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
+    status = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
+    timer = sleep_timer_text()
+    icon.title = f"{status}\n{timer}" if timer else status
+
+class TrayIcon(pystray.Icon):
+    """Rebuilds the menu right before it opens, so the sleep countdown in it is current."""
+
+    def _on_notify(self, wparam, lparam):
+        if lparam == win32con.WM_RBUTTONUP:
+            self.update_menu()
+        super()._on_notify(wparam, lparam)
 
 # --- Tray runner ---
 def run_tray():
     global icon, worker_thread
     logger.info("run_tray()")
-    icon = pystray.Icon(
+    icon = TrayIcon(
         "keep_awake",
         ICON_ACTIVE if working else ICON_INACTIVE,
         "KeepAwake",
         menu=pystray.Menu(
+            pystray.MenuItem(lambda item: sleep_timer_text(), None, enabled=False,
+                             visible=lambda item: sleep_timer_end is not None),
             pystray.MenuItem("Start", on_start),
             pystray.MenuItem("Stop", on_stop),
             pystray.MenuItem("Force", on_force),
+            pystray.MenuItem("Sleep timer", pystray.Menu(
+                *(pystray.MenuItem(f"{minutes} min", make_sleep_timer_action(minutes)) for minutes in SLEEP_TIMER_PRESETS_MIN),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Cancel", lambda icon, item: cancel_sleep_timer(icon),
+                                 enabled=lambda item: sleep_timer_end is not None)
+            )),
             pystray.MenuItem("Exit", on_exit)
         )
     )
