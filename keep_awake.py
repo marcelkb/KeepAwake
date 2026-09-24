@@ -1,6 +1,7 @@
 import ctypes
 import datetime
 import subprocess
+import sys
 import threading
 
 from loguru import logger
@@ -11,13 +12,16 @@ import json
 import win32api
 import win32con
 
+# Config and log live next to the exe (or the script), whatever the working directory is
+APP_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+
 # --- Logging setup ---
 logger.remove()
-logger.add("keep_awake.log", rotation="1 day", retention="1 day", level="INFO")
+logger.add(APP_DIR / "keep_awake.log", rotation="1 day", retention="1 day", level="INFO")
 
 
 # --- Load configuration ---
-CONFIG_FILE = Path("config.json")
+CONFIG_FILE = APP_DIR / "config.json"
 if CONFIG_FILE.exists():
     with open(CONFIG_FILE, "r") as f:
         config = json.load(f)
