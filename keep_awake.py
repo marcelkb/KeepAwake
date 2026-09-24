@@ -147,9 +147,10 @@ def make_sleep_icon(label, color):
     img = Image.new("RGB", (64, 64), (255, 255, 255))
     draw = ImageDraw.Draw(img)
     draw.ellipse((0, 0, 63, 63), fill=SLEEP_ICON_COLOR)
-    draw.text((26, 0), "\U0001F4A4", font=ImageFont.truetype("seguiemj.ttf", 38), embedded_color=True)
-    draw.text((24, 42), label, font=ImageFont.truetype("arialbd.ttf", 40 if len(label) <= 2 else 28),
-              fill=color, anchor="mm")
+    draw.text((42, -2), "\U0001F4A4", font=ImageFont.truetype("seguiemj.ttf", 20), embedded_color=True)
+    # the number is what has to be read at 18 px, so it gets the middle; the outline keeps it off the zzz
+    draw.text((32, 33), label, font=ImageFont.truetype("arialbd.ttf", 46 if len(label) <= 2 else 32),
+              fill=color, anchor="mm", stroke_width=2, stroke_fill=SLEEP_ICON_COLOR)
     return img
 
 def is_workstation_locked():
