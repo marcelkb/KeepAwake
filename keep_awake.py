@@ -137,17 +137,17 @@ ICON_FORCE = make_icon((0, 0, 200))   # blue
 ICON_WORKTIME = make_icon((0, 200, 0))   # green
 ICON_INACTIVE = make_icon((200, 0, 0)) # red
 ICON_ACTIVE = make_icon((255, 165, 0)) # Orange
-SLEEP_ICON_COLOR = (100, 180, 255)  # light blue
+SLEEP_ICON_COLOR = (90, 40, 150)  # purple, the light blue zzz vanishes on blue
 
 state_icon = None  # icon of the current state, shown whenever no sleep timer runs
 
 @functools.lru_cache(maxsize=4)
 def make_sleep_icon(label, color):
-    """Light blue icon with a sleeping face and the remaining time."""
+    """Purple icon with a zzz and the remaining time."""
     img = Image.new("RGB", (64, 64), (255, 255, 255))
     draw = ImageDraw.Draw(img)
     draw.ellipse((0, 0, 63, 63), fill=SLEEP_ICON_COLOR)
-    draw.text((32, 0), "\U0001F634", font=ImageFont.truetype("seguiemj.ttf", 32), embedded_color=True)
+    draw.text((26, 0), "\U0001F4A4", font=ImageFont.truetype("seguiemj.ttf", 38), embedded_color=True)
     draw.text((24, 42), label, font=ImageFont.truetype("arialbd.ttf", 40 if len(label) <= 2 else 28),
               fill=color, anchor="mm")
     return img
@@ -209,13 +209,13 @@ def sleep_timer_text():
     return f"Sleep in {clock} (at {datetime.datetime.fromtimestamp(end):%H:%M})"
 
 def sleep_timer_icon(end):
-    """Minutes left (hours above 99 min); seconds in red during the last minute."""
+    """Minutes left (hours above 99 min); seconds in yellow during the last minute."""
     remaining = max(0, math.ceil(end - time.time()))
     if remaining < 60:
-        return make_sleep_icon(str(remaining), (170, 0, 0))
+        return make_sleep_icon(str(remaining), (255, 210, 60))
     if remaining <= 99 * 60:
-        return make_sleep_icon(str(math.ceil(remaining / 60)), (0, 40, 110))
-    return make_sleep_icon(f"{math.ceil(remaining / 3600)}h", (0, 40, 110))
+        return make_sleep_icon(str(math.ceil(remaining / 60)), (255, 255, 255))
+    return make_sleep_icon(f"{math.ceil(remaining / 3600)}h", (255, 255, 255))
 
 def run_sleep_timer(icon, cancel, end):
     global sleep_timer_end, sleep_timer_cancel
