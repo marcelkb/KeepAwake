@@ -189,6 +189,8 @@ def on_stop(icon, item):
 
 def on_exit(icon, item):
     logger.info("on_exit")
+    if last_state == "awake":
+        enable_sleep()  # don't leave the power plan with standby disabled
     icon.stop()
     stop_event.set()  # signal thread to stop immediately
     update_status(icon)
