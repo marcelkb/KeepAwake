@@ -1,5 +1,6 @@
 import ctypes
 import datetime
+import functools
 import math
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from tkinter import simpledialog
 
 from loguru import logger
 import pystray
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 import json
 import win32api
@@ -82,7 +83,7 @@ def enable_sleep():
 
 # --- Background worker ---
 def keep_awake(icon):
-    global last_state
+    global last_state, state_icon
     logger.info("KeepAwake service started")
     while not stop_event.is_set():
         if working:
@@ -106,13 +107,13 @@ def keep_awake(icon):
                     success = enable_sleep()
                 if success:
                     last_state = desired_state
-                    update_status(icon)
 
                     # optical if its in working time and enabled
-                    if desired_state == "awake" and weekday < 5 and START_HOUR <= now.hour < END_HOUR and icon.icon != ICON_WORKTIME:
-                        icon.icon = ICON_WORKTIME
+                    if desired_state == "awake" and weekday < 5 and START_HOUR <= now.hour < END_HOUR and state_icon != ICON_WORKTIME:
+                        state_icon = ICON_WORKTIME
                     elif desired_state == "normal" or not (weekday < 5 and START_HOUR <= now.hour < END_HOUR):
-                        icon.icon = ICON_ACTIVE
+                        state_icon = ICON_ACTIVE
+                    update_status(icon)
                 else:
                     logger.error("no state change, sleep change call was unsuccessful")
             else:
@@ -136,6 +137,20 @@ ICON_FORCE = make_icon((0, 0, 200))   # blue
 ICON_WORKTIME = make_icon((0, 200, 0))   # green
 ICON_INACTIVE = make_icon((200, 0, 0)) # red
 ICON_ACTIVE = make_icon((255, 165, 0)) # Orange
+SLEEP_ICON_COLOR = (100, 180, 255)  # light blue
+
+state_icon = None  # icon of the current state, shown whenever no sleep timer runs
+
+@functools.lru_cache(maxsize=4)
+def make_sleep_icon(label, color):
+    """Light blue icon with a sleeping face and the remaining time."""
+    img = Image.new("RGB", (64, 64), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((0, 0, 63, 63), fill=SLEEP_ICON_COLOR)
+    draw.text((32, 0), "\U0001F634", font=ImageFont.truetype("seguiemj.ttf", 32), embedded_color=True)
+    draw.text((24, 42), label, font=ImageFont.truetype("arialbd.ttf", 40 if len(label) <= 2 else 28),
+              fill=color, anchor="mm")
+    return img
 
 def is_workstation_locked():
     """
@@ -192,6 +207,15 @@ def sleep_timer_text():
     minutes, seconds = divmod(rest, 60)
     clock = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes:02}:{seconds:02}"
     return f"Sleep in {clock} (at {datetime.datetime.fromtimestamp(end):%H:%M})"
+
+def sleep_timer_icon(end):
+    """Minutes left (hours above 99 min); seconds in red during the last minute."""
+    remaining = max(0, math.ceil(end - time.time()))
+    if remaining < 60:
+        return make_sleep_icon(str(remaining), (170, 0, 0))
+    if remaining <= 99 * 60:
+        return make_sleep_icon(str(math.ceil(remaining / 60)), (0, 40, 110))
+    return make_sleep_icon(f"{math.ceil(remaining / 3600)}h", (0, 40, 110))
 
 def run_sleep_timer(icon, cancel, end):
     global sleep_timer_end, sleep_timer_cancel
@@ -250,16 +274,17 @@ def on_custom_sleep_timer(icon, item):
 def on_start(icon, item):
     global working
     global last_state
+    global state_icon
     logger.info("on_start")
     working = True
     now = datetime.datetime.now()
     weekday = now.weekday()  # 0=Monday, 6=Sunday
-    if weekday < 5 and START_HOUR <= now.hour < END_HOUR and icon.icon != ICON_WORKTIME:
-        icon.icon = ICON_WORKTIME
+    if weekday < 5 and START_HOUR <= now.hour < END_HOUR and state_icon != ICON_WORKTIME:
+        state_icon = ICON_WORKTIME
         disable_sleep()
         last_state = "awake"
     else:
-        icon.icon = ICON_ACTIVE
+        state_icon = ICON_ACTIVE
         enable_sleep()
         last_state = "normal"
     update_status(icon)
@@ -268,19 +293,21 @@ def on_start(icon, item):
 def on_force(icon, item):
     global working
     global last_state
+    global state_icon
     logger.info("on_force")
     working = False
     disable_sleep()
     last_state = "awake"
-    icon.icon = ICON_FORCE
+    state_icon = ICON_FORCE
     update_status(icon)
     logger.info("KeepAwake force activated")
 
 def on_stop(icon, item):
     global working
+    global state_icon
     logger.info("on_stop")
     working = False
-    icon.icon = ICON_INACTIVE
+    state_icon = ICON_INACTIVE
     enable_sleep()
     update_status(icon)
     logger.info("KeepAwake deactivated")
@@ -299,6 +326,10 @@ def update_status(icon):
     status = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
     timer = sleep_timer_text()
     icon.title = f"{status}\n{timer}" if timer else status
+    end = sleep_timer_end
+    shown = state_icon if end is None else sleep_timer_icon(end)
+    if icon.icon is not shown:  # every set reloads the tray icon, so only on a change
+        icon.icon = shown
 
 class TrayIcon(pystray.Icon):
     """Rebuilds the menu right before it opens, so the sleep countdown in it is current."""
@@ -310,11 +341,12 @@ class TrayIcon(pystray.Icon):
 
 # --- Tray runner ---
 def run_tray():
-    global icon, worker_thread
+    global icon, worker_thread, state_icon
     logger.info("run_tray()")
+    state_icon = ICON_ACTIVE if working else ICON_INACTIVE
     icon = TrayIcon(
         "keep_awake",
-        ICON_ACTIVE if working else ICON_INACTIVE,
+        state_icon,
         "KeepAwake",
         menu=pystray.Menu(
             pystray.MenuItem(lambda item: sleep_timer_text(), None, enabled=False,
