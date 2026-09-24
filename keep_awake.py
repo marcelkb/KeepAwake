@@ -53,7 +53,7 @@ def disable_sleep():
     )
 
     if result.returncode != 0:
-        logger.error("❌ Failed to run powercfg:", result.stderr.strip())
+        logger.error("❌ Failed to run powercfg:\n{}", (result.stderr or result.stdout).strip())
         return False
 
     logger.info("✅ Sleep successfully disabled on AC power.")
@@ -69,7 +69,7 @@ def enable_sleep():
         shell=True
     )
     if result.returncode != 0:
-        logger.error("❌ Failed to run powercfg:", result.stderr.strip())
+        logger.error("❌ Failed to run powercfg:\n{}", (result.stderr or result.stdout).strip())
         return False
     logger.info(f"✅ Sleep successfully enabled with timeout {SLEEP_AFTER_MIN} min.")
     return True
@@ -111,11 +111,11 @@ def keep_awake(icon):
                 else:
                     logger.error("no state change, sleep change call was unsuccessful")
             else:
-                logger.info(f"No state change, still '{last_state}' with working: {working} and stop event not set.")
+                logger.debug(f"No state change, still '{last_state}' with working: {working} and stop event not set.")
         else:
-            logger.info(f"working: {working} and stop event not set.")
+            logger.debug(f"working: {working} and stop event not set.")
 
-        logger.info(f"Sleep {CHECK_INTERVAL}s")
+        logger.debug(f"Sleep {CHECK_INTERVAL}s")
         # Wait, but allow early exit
         stop_event.wait(CHECK_INTERVAL)
 
