@@ -126,32 +126,57 @@ def keep_awake(icon):
         stop_event.wait(CHECK_INTERVAL)
 
 # --- Icon creation ---
-def make_icon(color):
-    """Create a circular icon with given color."""
-    img = Image.new("RGB", (64, 64), (255, 255, 255))
-    draw = ImageDraw.Draw(img)
-    draw.ellipse((8, 8, 56, 56), fill=color)
-    return img
+# A coloured disc with a white glyph. Drawn at 256 px and scaled down so the edges stay smooth,
+# on a transparent background so no white square shows on a dark taskbar or menu bar.
+# No system fonts: seguiemj.ttf/arialbd.ttf exist only on Windows.
+ICON_DRAW_SIZE = 256
+ICON_SIZE = 64
+GLYPH_COLOR = (255, 255, 255, 255)
+CENTER = ICON_DRAW_SIZE / 2
 
-ICON_FORCE = make_icon((0, 0, 200))   # blue
-ICON_WORKTIME = make_icon((0, 200, 0))   # green
-ICON_INACTIVE = make_icon((200, 0, 0)) # red
-ICON_ACTIVE = make_icon((255, 165, 0)) # Orange
-SLEEP_ICON_COLOR = (90, 40, 150)  # purple, the light blue zzz vanishes on blue
+def draw_sun(draw):
+    draw.ellipse((CENTER - 40, CENTER - 40, CENTER + 40, CENTER + 40), fill=GLYPH_COLOR)
+    for angle in range(0, 360, 45):
+        dx, dy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        draw.line((CENTER + 60 * dx, CENTER + 60 * dy, CENTER + 92 * dx, CENTER + 92 * dy), fill=GLYPH_COLOR, width=18)
+
+def draw_clock(draw):
+    draw.ellipse((CENTER - 80, CENTER - 80, CENTER + 80, CENTER + 80), outline=GLYPH_COLOR, width=20)
+    draw.line((CENTER, CENTER, CENTER, CENTER - 55), fill=GLYPH_COLOR, width=18)
+    draw.line((CENTER, CENTER, CENTER + 42, CENTER + 20), fill=GLYPH_COLOR, width=18)
+
+def draw_pause(draw):
+    draw.rounded_rectangle((CENTER - 60, CENTER - 70, CENTER - 18, CENTER + 70), radius=8, fill=GLYPH_COLOR)
+    draw.rounded_rectangle((CENTER + 18, CENTER - 70, CENTER + 60, CENTER + 70), radius=8, fill=GLYPH_COLOR)
+
+def draw_bolt(draw):
+    draw.polygon([(CENTER + 15, CENTER - 95), (CENTER - 55, CENTER + 15), (CENTER - 5, CENTER + 15),
+                  (CENTER - 20, CENTER + 95), (CENTER + 55, CENTER - 20), (CENTER + 5, CENTER - 20)], fill=GLYPH_COLOR)
+
+def make_icon(color, draw_glyph):
+    img = Image.new("RGBA", (ICON_DRAW_SIZE, ICON_DRAW_SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((4, 4, ICON_DRAW_SIZE - 4, ICON_DRAW_SIZE - 4), fill=color)
+    draw_glyph(draw)
+    return img.resize((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
+
+ICON_FORCE = make_icon((40, 90, 220), draw_bolt)  # blue
+ICON_WORKTIME = make_icon((30, 170, 70), draw_sun)  # green
+ICON_INACTIVE = make_icon((210, 40, 40), draw_pause)  # red
+ICON_ACTIVE = make_icon((245, 150, 20), draw_clock)  # orange
+SLEEP_ICON_COLOR = (110, 50, 170)  # purple, distinct from the blue force icon
 
 state_icon = None  # icon of the current state, shown whenever no sleep timer runs
 
 @functools.lru_cache(maxsize=4)
 def make_sleep_icon(label, color):
-    """Purple icon with a zzz and the remaining time."""
-    img = Image.new("RGB", (64, 64), (255, 255, 255))
-    draw = ImageDraw.Draw(img)
-    draw.ellipse((0, 0, 63, 63), fill=SLEEP_ICON_COLOR)
-    draw.text((42, -2), "\U0001F4A4", font=ImageFont.truetype("seguiemj.ttf", 20), embedded_color=True)
-    # the number is what has to be read at 18 px, so it gets the middle; the outline keeps it off the zzz
-    draw.text((32, 33), label, font=ImageFont.truetype("arialbd.ttf", 46 if len(label) <= 2 else 32),
-              fill=color, anchor="mm", stroke_width=2, stroke_fill=SLEEP_ICON_COLOR)
-    return img
+    """Purple disc with the remaining time."""
+    def draw_label(draw):
+        # Pillow's bundled scalable font, the same on every platform
+        font = ImageFont.load_default(size=150 if len(label) <= 2 else 110)
+        draw.text((CENTER, CENTER + 6), label, font=font, fill=color, anchor="mm",
+                  stroke_width=10, stroke_fill=SLEEP_ICON_COLOR)
+    return make_icon(SLEEP_ICON_COLOR, draw_label)
 
 def is_workstation_locked():
     """

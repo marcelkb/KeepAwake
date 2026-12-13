@@ -10,11 +10,11 @@ It runs silently in the system tray with a green/orange/red status icon and simp
 ---
 
 ## ✨ Features
-- 🟢 **Green tray icon** when supressing standby in working hours, 🟠 **orange icon** when active but not in working hours, 🔴 **red icon** when stopped  , 🔵 **Blue icon** — if awake forced (even outside working hours)
+- 🟢 **Green icon with a sun** when supressing standby in working hours, 🟠 **orange icon with a clock** when active but not in working hours, 🔴 **red icon with pause bars** when stopped, 🔵 **blue icon with a lightning bolt** if awake is forced (even outside working hours). The icons have a transparent background, so they suit light and dark taskbars
 - ⏰ Keeps your PC awake **Monday–Friday, 08:00–18:00** (configurable)
 - 📜 Logging with [loguru](https://github.com/Delgan/loguru) (`keep_awake.log`, rotated daily)  
 - 🖱️ Tray menu options: **Start / Stop / Force / Sleep timer / Exit**  
-- 💤 **Sleep timer**: puts the PC to sleep after 15/30/60/90/120/240 min (presets configurable) or any number of minutes via **Custom...**. The countdown shows in the tray tooltip and at the top of the tray menu. While it runs, the tray icon turns purple with a 💤 and the minutes left (seconds in yellow during the last minute). Works on Modern Standby (S0) PCs too
+- 💤 **Sleep timer**: puts the PC to sleep after 15/30/60/90/120/240 min (presets configurable) or any number of minutes via **Custom...**. The countdown shows in the tray tooltip and at the top of the tray menu. While it runs, the tray icon turns into a purple disc with the minutes left (`4h` above 99 min) (seconds in yellow during the last minute). Works on Modern Standby (S0) PCs too
 - 🚀 Build into a standalone `.exe` with [PyInstaller](https://pyinstaller.org/)  
 
 ---
