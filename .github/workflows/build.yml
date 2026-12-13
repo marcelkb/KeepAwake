@@ -1,0 +1,220 @@
+name: build
+
+# KeepAwake for Windows (keep_awake.exe), macOS (KeepAwake.app, Apple silicon) and Linux
+# (x86_64 and arm64). Every build runs the same command as a desk build,
+# `uv run pyinstaller keep_awake.spec`, so CI and the desk cannot drift apart.
+# The tests run on every push. The builds run for a pull request and when started by hand
+# (the results are the run's artifacts), or for a v* tag, which also publishes them as that
+# tag's GitHub release. "Run workflow" only shows up once this file is on the default branch,
+# so a branch is built through its pull request.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+# Read only: checkout is all the jobs do with the token; the release job asks for more.
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14.9"
+  UV_VERSION: "0.13.9"
+  # uv takes the interpreter setup-python installed, never one of its own downloads:
+  # PyInstaller needs a Python whose Tcl/Tk it knows how to bundle.
+  UV_PYTHON_DOWNLOADS: never
+  # keep_awake.spec stamps it into the exe and the .app; empty (not a tag) means pyproject's version.
+  KEEPAWAKE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # PyGObject (Linux only) builds from source against GLib's girepository-2.0.
+      - name: System libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgirepository-2.0-dev libcairo2-dev pkg-config
+
+      - name: Install
+        run: |
+          python -m pip install uv==${{ env.UV_VERSION }}
+          uv sync --frozen
+
+      - name: Test
+        run: uv run pytest tests -v
+
+  windows:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build
+        run: |
+          python -m pip install uv==${{ env.UV_VERSION }}
+          uv sync --frozen --no-dev
+          uv run --no-sync pyinstaller keep_awake.spec --noconfirm
+
+      # A folder build (see keep_awake.spec): still running after 15 s means it got to the tray.
+      # Its config.json and log land in the folder, so they are removed before the upload.
+      - name: Start once
+        shell: pwsh
+        run: |
+          Start-Process dist\keep_awake\keep_awake.exe
+          Start-Sleep 15
+          $running = @(Get-Process keep_awake -ErrorAction SilentlyContinue)
+          Get-Content dist\keep_awake\keep_awake.log -ErrorAction SilentlyContinue
+          if ($running.Count -eq 0) { throw "keep_awake.exe exited" }
+          $running | Stop-Process -Force
+          Start-Sleep 2
+          Remove-Item dist\keep_awake\config.json, dist\keep_awake\keep_awake*.log -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KeepAwake-windows
+          path: dist/keep_awake/
+          if-no-files-found: error
+
+  macos:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # PyInstaller signs the bundle ad hoc, which Apple silicon requires to start it at all.
+      - name: Build
+        run: |
+          python -m pip install uv==${{ env.UV_VERSION }}
+          uv sync --frozen --no-dev
+          uv run --no-sync pyinstaller keep_awake.spec --noconfirm
+
+      # The runner has a logged-in GUI session, so the menu bar icon can really appear.
+      # macOS has no timeout(1): still running after 20 s means it got to its run loop.
+      - name: Start once
+        run: |
+          dist/KeepAwake.app/Contents/MacOS/keep_awake &
+          pid=$!
+          sleep 20
+          cat ~/Library/Application\ Support/KeepAwake/keep_awake.log || true
+          kill -0 "$pid" || { echo "KeepAwake exited"; exit 1; }
+          kill "$pid"
+
+      # ditto keeps the bundle's symlinks and signature intact, which a plain zip would not.
+      - name: Pack
+        run: ditto -c -k --keepParent dist/KeepAwake.app KeepAwake-macos.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KeepAwake-macos
+          path: KeepAwake-macos.zip
+          if-no-files-found: error
+
+  linux:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    # 24.04, not older: PyGObject 3.58 needs girepository-2.0 (GLib 2.80). The build runs on
+    # distributions whose glibc is at least 2.39.
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # Build headers for PyGObject and pycairo, and the GTK and AyatanaAppIndicator typelibs
+      # that PyInstaller's gi hooks bundle. xvfb and dbus give the start below a display and a
+      # session bus.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgirepository-2.0-dev libcairo2-dev pkg-config \
+            gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 xvfb dbus
+
+      - name: Build
+        run: |
+          python -m pip install uv==${{ env.UV_VERSION }}
+          uv sync --frozen --no-dev
+          uv run --no-sync pyinstaller keep_awake.spec --noconfirm
+
+      # Nobody runs this build on a Linux desk before a release, so it at least has to start:
+      # still running after 20 s (timeout's 124) means it got to the GTK main loop.
+      - name: Start once
+        run: |
+          status=0
+          xvfb-run -a dbus-run-session -- timeout 20 dist/keep_awake || status=$?
+          cat dist/keep_awake.log || true
+          [ "$status" -eq 124 ] || { echo "exited with $status"; exit 1; }
+          # pystray falls back to gtk or xorg (no menu) without complaint when AppIndicator is missing
+          grep -q "Tray backend: pystray._appindicator" dist/keep_awake.log || { echo "not on AppIndicator"; exit 1; }
+
+      # A tar keeps the executable bit, which an artifact zip would drop. Packed after the start
+      # so its config.json and log stay out.
+      - name: Pack
+        run: tar -czf KeepAwake-linux-${{ matrix.arch }}.tar.gz -C dist keep_awake
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KeepAwake-linux-${{ matrix.arch }}
+          path: KeepAwake-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    # Only for a v* tag; a run started by hand stops at the artifacts.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      # Names say the version without the tag's v; SHA256SUMS lists every download.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          # The Windows folder as one zip that unpacks to a KeepAwake folder.
+          mv artifacts/KeepAwake-windows artifacts/KeepAwake
+          (cd artifacts && zip -qr "../KeepAwake-$VERSION-windows.zip" KeepAwake)
+          mv artifacts/KeepAwake-macos/KeepAwake-macos.zip "KeepAwake-$VERSION-macos.zip"
+          for ARCH in x86_64 arm64; do
+            mv "artifacts/KeepAwake-linux-$ARCH/KeepAwake-linux-$ARCH.tar.gz" "KeepAwake-$VERSION-linux-$ARCH.tar.gz"
+          done
+          sha256sum KeepAwake-"$VERSION"-* > SHA256SUMS
+          gh release create "$TAG" KeepAwake-"$VERSION"-* SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --title "KeepAwake $VERSION" --generate-notes

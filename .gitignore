@@ -1,3 +1,6 @@
 keep_awake.log
 .idea/
 build/
+__pycache__/
+.pytest_cache/
+dist/

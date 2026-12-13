@@ -1,24 +1,30 @@
-import ctypes
 import datetime
 import functools
 import math
-import subprocess
 import sys
 import threading
 import time
-import tkinter
-from tkinter import simpledialog
 
 from loguru import logger
 import pystray
 from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 import json
-import win32api
-import win32con
 
-# Config and log live next to the exe (or the script), whatever the working directory is
-APP_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+import desktop as desktop_module
+
+def app_dir():
+    """Config and log live next to the exe (or the script), whatever the working directory is.
+    Inside a macOS .app they would break its signature, so there they go to Application Support."""
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).parent
+    if sys.platform == "darwin":
+        folder = Path.home() / "Library" / "Application Support" / "KeepAwake"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+    return Path(sys.executable).parent
+
+APP_DIR = app_dir()
 
 # --- Logging setup ---
 logger.remove()
@@ -45,40 +51,12 @@ SLEEP_TIMER_PRESETS_MIN = config.get("sleep_timer_presets_min", [15, 30, 60, 90,
 
 # --- Sleep control ---
 working = True  # whether we keep the PC awake
+forced = False  # Force: awake regardless of the working hours (working is False then)
 last_state = None  # Track last applied state
 stop_event = threading.Event()
 worker_thread = None  # global
 
-def disable_sleep():
-    # Run the command
-    result = subprocess.run(
-        ["powercfg", "-change", "-standby-timeout-ac", "0"],
-        capture_output=True,
-        text=True,
-        shell=True
-    )
-
-    if result.returncode != 0:
-        logger.error("❌ Failed to run powercfg:\n{}", (result.stderr or result.stdout).strip())
-        return False
-
-    logger.info("✅ Sleep successfully disabled on AC power.")
-    return True
-
-
-def enable_sleep():
-    """Enable standby on AC power with given timeout (default 30 min) and verify."""
-    result = subprocess.run(
-        ["powercfg", "-change", "-standby-timeout-ac", str(SLEEP_AFTER_MIN)],
-        capture_output=True,
-        text=True,
-        shell=True
-    )
-    if result.returncode != 0:
-        logger.error("❌ Failed to run powercfg:\n{}", (result.stderr or result.stdout).strip())
-        return False
-    logger.info(f"✅ Sleep successfully enabled with timeout {SLEEP_AFTER_MIN} min.")
-    return True
+desktop = desktop_module.current(SLEEP_AFTER_MIN)
 
 
 # --- Background worker ---
@@ -90,7 +68,7 @@ def keep_awake(icon):
             now = datetime.datetime.now()
             weekday = now.weekday()  # 0=Monday, 6=Sunday
 
-            if DISABLE_IF_WORKSTATION_LOCKED and is_workstation_locked():
+            if DISABLE_IF_WORKSTATION_LOCKED and desktop.is_workstation_locked():
                 desired_state = "normal"  # monitor locked → do nothing
                 logger.info("Workstation locked → allowing normal standby")
             else:
@@ -102,9 +80,9 @@ def keep_awake(icon):
             # Apply change only if state has changed
             if desired_state != last_state:
                 if desired_state == "awake":
-                    success = disable_sleep()
+                    success = desktop.prevent_sleep()
                 else:
-                    success = enable_sleep()
+                    success = desktop.allow_sleep()
                 if success:
                     last_state = desired_state
 
@@ -179,19 +157,6 @@ def make_sleep_icon(label, color):
                   stroke_width=7, stroke_fill=color)
     return make_icon(SLEEP_ICON_COLOR, draw_label)
 
-def is_workstation_locked():
-    """
-    Returns True if the workstation is locked, False otherwise.
-    """
-    user32 = ctypes.windll.User32
-    hDesktop = user32.OpenInputDesktop(0, False, win32con.DESKTOP_SWITCHDESKTOP)
-    if hDesktop == 0:
-        # Desktop is locked or unavailable
-        return True
-    else:
-        user32.CloseDesktop(hDesktop)
-        return False
-
 # def turn_off_screen():
 #     """
 #     Function to turn off the screen.
@@ -200,25 +165,11 @@ def is_workstation_locked():
 #                             win32con.WM_SYSCOMMAND, win32con.SC_MONITORPOWER, 2)
 
 # --- Sleep timer ---
-POWER_PLATFORM_INFORMATION = 66  # POWER_INFORMATION_LEVEL values from winnt.h
-POWER_SCREEN_OFF = 73
-
 sleep_timer_end = None  # time.time() at which the PC goes to sleep, None if no timer runs
 sleep_timer_cancel = None  # cancel event of the running timer thread
 
-def is_modern_standby():
-    """True on Modern Standby (S0 low power idle) PCs, where SetSuspendState does nothing."""
-    aoac = ctypes.c_ubyte(0)
-    ctypes.windll.ntdll.NtPowerInformation(POWER_PLATFORM_INFORMATION, None, 0, ctypes.byref(aoac), 1)
-    return bool(aoac.value)
-
 def put_pc_to_sleep():
-    """Send the PC to sleep the way the start menu does."""
-    if is_modern_standby():
-        # what the power button does on S0 systems, same fix as Open-Shell issue #719
-        ok = ctypes.windll.ntdll.NtPowerInformation(POWER_SCREEN_OFF, None, 0, None, 0) == 0
-    else:
-        ok = bool(ctypes.windll.powrprof.SetSuspendState(False, False, False))
+    ok = desktop.sleep_now()
     if ok:
         logger.info("💤 Sleep timer expired, PC sent to sleep")
     else:
@@ -280,19 +231,10 @@ def cancel_sleep_timer(icon):
 def make_sleep_timer_action(minutes):
     return lambda icon, item: start_sleep_timer(icon, minutes)
 
-def ask_sleep_timer_minutes():
-    """Asks for a custom countdown in minutes, None if cancelled."""
-    root = tkinter.Tk()
-    root.withdraw()
-    minutes = simpledialog.askinteger("KeepAwake", "Put the PC to sleep in how many minutes?",
-                                      parent=root, minvalue=1, maxvalue=24 * 60)
-    root.destroy()
-    return minutes
-
 def on_custom_sleep_timer(icon, item):
     # the dialog blocks, so it gets its own thread instead of freezing the tray
     def ask():
-        minutes = ask_sleep_timer_minutes()
+        minutes = desktop.ask_minutes()
         if minutes:
             start_sleep_timer(icon, minutes)
     threading.Thread(target=ask, daemon=True).start()
@@ -302,17 +244,19 @@ def on_start(icon, item):
     global working
     global last_state
     global state_icon
+    global forced
     logger.info("on_start")
     working = True
+    forced = False
     now = datetime.datetime.now()
     weekday = now.weekday()  # 0=Monday, 6=Sunday
-    if weekday < 5 and START_HOUR <= now.hour < END_HOUR and state_icon != ICON_WORKTIME:
+    if weekday < 5 and START_HOUR <= now.hour < END_HOUR:
         state_icon = ICON_WORKTIME
-        disable_sleep()
+        desktop.prevent_sleep()
         last_state = "awake"
     else:
         state_icon = ICON_ACTIVE
-        enable_sleep()
+        desktop.allow_sleep()
         last_state = "normal"
     update_status(icon)
     logger.info("KeepAwake activated")
@@ -321,9 +265,11 @@ def on_force(icon, item):
     global working
     global last_state
     global state_icon
+    global forced
     logger.info("on_force")
     working = False
-    disable_sleep()
+    forced = True
+    desktop.prevent_sleep()
     last_state = "awake"
     state_icon = ICON_FORCE
     update_status(icon)
@@ -331,18 +277,22 @@ def on_force(icon, item):
 
 def on_stop(icon, item):
     global working
+    global forced
+    global last_state
     global state_icon
     logger.info("on_stop")
     working = False
+    forced = False
     state_icon = ICON_INACTIVE
-    enable_sleep()
+    desktop.allow_sleep()
+    last_state = "normal"
     update_status(icon)
     logger.info("KeepAwake deactivated")
 
 def on_exit(icon, item):
     logger.info("on_exit")
     if last_state == "awake":
-        enable_sleep()  # don't leave the power plan with standby disabled
+        desktop.allow_sleep()  # don't leave the power plan with standby disabled
     icon.stop()
     stop_event.set()  # signal thread to stop immediately
     update_status(icon)
@@ -350,19 +300,41 @@ def on_exit(icon, item):
 
 
 def update_status(icon):
-    status = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
+    """Callable from any thread: the timer and worker threads update the icon too."""
+    if sys.platform == "darwin":
+        # pystray's macOS backend calls AppKit from the calling thread, and AppKit is main thread only
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(show_status, icon)
+    else:
+        show_status(icon)  # win32 and GTK backends are thread safe
+
+def status_text():
+    if forced:
+        return "Forced awake"
+    if not working:
+        return "Stopped"
+    return "Running" if last_state is None else f"Running - {last_state.capitalize()}"
+
+def show_status(icon):
+    status = f"KeepAwake - {status_text()}"
     timer = sleep_timer_text()
     icon.title = f"{status}\n{timer}" if timer else status
     end = sleep_timer_end
     shown = state_icon if end is None else sleep_timer_icon(end)
     if icon.icon is not shown:  # every set reloads the tray icon, so only on a change
         icon.icon = shown
+        if sys.platform != "win32" and icon.visible:
+            # TrayIcon rebuilds the menu on right-click only on Windows; elsewhere the countdown
+            # entry is refreshed with the icon, once a minute, so an open menu is not torn down every second
+            icon.update_menu()
+
+WM_RBUTTONUP = 0x0205  # winuser.h
 
 class TrayIcon(pystray.Icon):
     """Rebuilds the menu right before it opens, so the sleep countdown in it is current."""
 
     def _on_notify(self, wparam, lparam):
-        if lparam == win32con.WM_RBUTTONUP:
+        if lparam == WM_RBUTTONUP:
             self.update_menu()
         super()._on_notify(wparam, lparam)
 
@@ -370,6 +342,7 @@ class TrayIcon(pystray.Icon):
 def run_tray():
     global icon, worker_thread, state_icon
     logger.info("run_tray()")
+    logger.info("🖼️ Tray backend: {}", pystray.Icon.__module__)
     state_icon = ICON_ACTIVE if working else ICON_INACTIVE
     icon = TrayIcon(
         "keep_awake",
