@@ -70,7 +70,9 @@ uv run pytest tests                            # tests
 uv run pyinstaller keep_awake.spec --noconfirm # build
 ```
 
-The build lands in `dist/`: `keep_awake.exe` on Windows, `keep_awake` on Linux, `KeepAwake.app` on macOS.
+The build lands in `dist/`: the folder `keep_awake/` with `keep_awake.exe` on Windows, `keep_awake` on Linux, `KeepAwake.app` on macOS.
+Windows gets a folder, not a single exe: a onefile exe unpacks Python into `%TEMP%` and runs it from there, which antivirus heuristics flag (Norton: `IDP.HELU.PSD11`).
+The version in the exe's properties and the .app comes from `pyproject.toml`, or from `KEEPAWAKE_VERSION` (CI sets it from the tag).
 
 On Linux, building PyGObject needs `libgirepository-2.0-dev libcairo2-dev pkg-config`, and the tray
 needs `gir1.2-ayatanaappindicator3-0.1` (GNOME also needs the AppIndicator extension).

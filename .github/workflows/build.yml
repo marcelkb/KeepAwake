@@ -24,6 +24,8 @@ env:
   # uv takes the interpreter setup-python installed, never one of its own downloads:
   # PyInstaller needs a Python whose Tcl/Tk it knows how to bundle.
   UV_PYTHON_DOWNLOADS: never
+  # keep_awake.spec stamps it into the exe and the .app; empty (not a tag) means pyproject's version.
+  KEEPAWAKE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
 
 jobs:
   test:
@@ -71,21 +73,24 @@ jobs:
           uv sync --frozen --no-dev
           uv run --no-sync pyinstaller keep_awake.spec --noconfirm
 
-      # A onefile exe is a bootloader plus the app as its child: both must still be up after 15 s.
+      # A folder build (see keep_awake.spec): still running after 15 s means it got to the tray.
+      # Its config.json and log land in the folder, so they are removed before the upload.
       - name: Start once
         shell: pwsh
         run: |
-          Start-Process dist\keep_awake.exe
+          Start-Process dist\keep_awake\keep_awake.exe
           Start-Sleep 15
           $running = @(Get-Process keep_awake -ErrorAction SilentlyContinue)
-          Get-Content dist\keep_awake.log -ErrorAction SilentlyContinue
+          Get-Content dist\keep_awake\keep_awake.log -ErrorAction SilentlyContinue
           if ($running.Count -eq 0) { throw "keep_awake.exe exited" }
           $running | Stop-Process -Force
+          Start-Sleep 2
+          Remove-Item dist\keep_awake\config.json, dist\keep_awake\keep_awake*.log -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: KeepAwake-windows
-          path: dist/keep_awake.exe
+          path: dist/keep_awake/
           if-no-files-found: error
 
   macos:
@@ -203,7 +208,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          mv artifacts/KeepAwake-windows/keep_awake.exe "KeepAwake-$VERSION-windows.exe"
+          # The Windows folder as one zip that unpacks to a KeepAwake folder.
+          mv artifacts/KeepAwake-windows artifacts/KeepAwake
+          (cd artifacts && zip -qr "../KeepAwake-$VERSION-windows.zip" KeepAwake)
           mv artifacts/KeepAwake-macos/KeepAwake-macos.zip "KeepAwake-$VERSION-macos.zip"
           for ARCH in x86_64 arm64; do
             mv "artifacts/KeepAwake-linux-$ARCH/KeepAwake-linux-$ARCH.tar.gz" "KeepAwake-$VERSION-linux-$ARCH.tar.gz"
