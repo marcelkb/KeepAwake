@@ -31,7 +31,7 @@ if CONFIG_FILE.exists():
     with open(CONFIG_FILE, "r") as f:
         config = json.load(f)
 else:
-    config = {"start_hour": 8, "end_hour": 18,   "sleep_after_min": 30, "check_interval_sec": 300, "disable_if_workstation_locked": False, "sleep_timer_presets_min": [15, 30, 60, 90, 120]}
+    config = {"start_hour": 8, "end_hour": 18,   "sleep_after_min": 30, "check_interval_sec": 300, "disable_if_workstation_locked": False, "sleep_timer_presets_min": [15, 30, 60, 90, 120, 240]}
     with open(CONFIG_FILE, "w") as f:
         json.dump(config, f, indent=4)
 
@@ -41,7 +41,7 @@ END_HOUR = config.get("end_hour", 18)
 SLEEP_AFTER_MIN = config.get("sleep_after_min", 30)
 CHECK_INTERVAL = config.get("check_interval_sec", 300)
 DISABLE_IF_WORKSTATION_LOCKED = config.get("disable_if_workstation_locked", False)
-SLEEP_TIMER_PRESETS_MIN = config.get("sleep_timer_presets_min", [15, 30, 60, 90, 120])
+SLEEP_TIMER_PRESETS_MIN = config.get("sleep_timer_presets_min", [15, 30, 60, 90, 120, 240])
 
 # --- Sleep control ---
 working = True  # whether we keep the PC awake
