@@ -173,9 +173,10 @@ def make_sleep_icon(label, color):
     """Purple disc with the remaining time."""
     def draw_label(draw):
         # Pillow's bundled scalable font, the same on every platform
-        font = ImageFont.load_default(size=150 if len(label) <= 2 else 110)
-        draw.text((CENTER, CENTER + 6), label, font=font, fill=color, anchor="mm",
-                  stroke_width=10, stroke_fill=SLEEP_ICON_COLOR)
+        font = ImageFont.load_default(size=170 if len(label) <= 2 else 130)
+        # it has no bold cut, so an outline in the digit colour makes the strokes heavier
+        draw.text((CENTER, CENTER + 4), label, font=font, fill=color, anchor="mm",
+                  stroke_width=8, stroke_fill=color)
     return make_icon(SLEEP_ICON_COLOR, draw_label)
 
 def is_workstation_locked():
