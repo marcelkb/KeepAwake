@@ -16,6 +16,9 @@ class FakeIcon:
         self.title = ""
         self.visible = True
 
+    def update_menu(self):
+        """show_status refreshes the menu with the icon off Windows."""
+
 
 class FakeDesktop:
     def __init__(self):
@@ -40,6 +43,8 @@ def tray(monkeypatch):
     monkeypatch.setattr(keep_awake, "last_state", None)
     monkeypatch.setattr(keep_awake, "state_icon", keep_awake.ICON_ACTIVE)
     monkeypatch.setattr(keep_awake, "sleep_timer_end", None)
+    # on macOS update_status queues show_status for the AppKit main loop, which never runs here
+    monkeypatch.setattr(keep_awake, "update_status", keep_awake.show_status)
 
     def at(now):
         fake_clock = types.SimpleNamespace(datetime=types.SimpleNamespace(now=lambda: now,
