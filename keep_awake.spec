@@ -12,9 +12,6 @@ import re
 import sys
 import tomllib
 
-from PyInstaller.utils.win32.versioninfo import (
-    FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo)
-
 IS_WINDOWS = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 ICON = "assets/keep_awake.png"  # PyInstaller turns it into .ico / .icns through Pillow
@@ -26,6 +23,9 @@ with open("pyproject.toml", "rb") as f:
 def windows_version_info(version):
     """Product name, description and version in the exe's properties: an exe without any of it
     scores worse with antivirus heuristics."""
+    # imported here: it needs pefile, which PyInstaller installs on Windows only
+    from PyInstaller.utils.win32.versioninfo import (
+        FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo)
     numbers = tuple(int(n) for n in re.findall(r"\d+", version)[:4])
     numbers += (0,) * (4 - len(numbers))
     return VSVersionInfo(
