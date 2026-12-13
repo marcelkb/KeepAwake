@@ -84,8 +84,10 @@ properties and in the .app comes from `pyproject.toml`, or from `KEEPAWAKE_VERSI
 from the tag.
 
 On Linux, building PyGObject needs `libgirepository-2.0-dev libcairo2-dev pkg-config`, and the tray
-needs `gir1.2-ayatanaappindicator3-0.1`. GNOME also needs the AppIndicator extension. The Linux
-build needs GLib 2.80 or newer (Ubuntu 24.04 and later).
+needs `gir1.2-ayatanaappindicator3-0.1`. GNOME also needs the AppIndicator extension. Building the
+executable also needs `gir1.2-girepository-3.0`: without it PyInstaller leaves out PyGObject's
+overrides with only a warning, and the build fails at start. The Linux build needs GLib 2.80 or
+newer (Ubuntu 24.04 and later).
 
 ### CI
 
