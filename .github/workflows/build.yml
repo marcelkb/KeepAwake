@@ -3,8 +3,10 @@ name: build
 # KeepAwake for Windows (keep_awake.exe), macOS (KeepAwake.app, Apple silicon) and Linux
 # (x86_64 and arm64). Every build runs the same command as a desk build,
 # `uv run pyinstaller keep_awake.spec`, so CI and the desk cannot drift apart.
-# The tests run on every push. The builds run when started by hand (the results are the
-# run's artifacts) or by a v* tag, which also publishes them as that tag's GitHub release.
+# The tests run on every push. The builds run for a pull request and when started by hand
+# (the results are the run's artifacts), or for a v* tag, which also publishes them as that
+# tag's GitHub release. "Run workflow" only shows up once this file is on the default branch,
+# so a branch is built through its pull request.
 on:
   push:
     branches: [main]
@@ -53,7 +55,7 @@ jobs:
         run: uv run pytest tests -v
 
   windows:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: windows-latest
     steps:
@@ -87,7 +89,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: macos-latest
     steps:
@@ -126,7 +128,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     needs: test
     # 24.04, not older: PyGObject 3.58 needs girepository-2.0 (GLib 2.80). The build runs on
     # distributions whose glibc is at least 2.39.
@@ -168,6 +170,8 @@ jobs:
           xvfb-run -a dbus-run-session -- timeout 20 dist/keep_awake || status=$?
           cat dist/keep_awake.log || true
           [ "$status" -eq 124 ] || { echo "exited with $status"; exit 1; }
+          # pystray falls back to gtk or xorg (no menu) without complaint when AppIndicator is missing
+          grep -q "Tray backend: pystray._appindicator" dist/keep_awake.log || { echo "not on AppIndicator"; exit 1; }
 
       # A tar keeps the executable bit, which an artifact zip would drop. Packed after the start
       # so its config.json and log stay out.

@@ -325,6 +325,7 @@ class TrayIcon(pystray.Icon):
 def run_tray():
     global icon, worker_thread, state_icon
     logger.info("run_tray()")
+    logger.info("🖼️ Tray backend: {}", pystray.Icon.__module__)
     state_icon = ICON_ACTIVE if working else ICON_INACTIVE
     icon = TrayIcon(
         "keep_awake",
