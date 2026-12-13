@@ -8,5 +8,14 @@ dependencies = [
     "pillow>=11.3.0",
     "pyinstaller>=6.15.0",
     "pystray>=0.19.5",
-    "pywin32>=311",
+    # pystray needs it for a tray icon with a menu on Linux (its AppIndicator backend)
+    "pygobject>=3.50 ; sys_platform == 'linux'",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

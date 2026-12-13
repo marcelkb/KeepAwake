@@ -13,8 +13,18 @@ import json
 
 import desktop as desktop_module
 
-# Config and log live next to the exe (or the script), whatever the working directory is
-APP_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+def app_dir():
+    """Config and log live next to the exe (or the script), whatever the working directory is.
+    Inside a macOS .app they would break its signature, so there they go to Application Support."""
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).parent
+    if sys.platform == "darwin":
+        folder = Path.home() / "Library" / "Application Support" / "KeepAwake"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+    return Path(sys.executable).parent
+
+APP_DIR = app_dir()
 
 # --- Logging setup ---
 logger.remove()
@@ -287,6 +297,10 @@ def update_status(icon):
     shown = state_icon if end is None else sleep_timer_icon(end)
     if icon.icon is not shown:  # every set reloads the tray icon, so only on a change
         icon.icon = shown
+        if sys.platform != "win32" and icon.visible:
+            # TrayIcon rebuilds the menu on right-click only on Windows; elsewhere the countdown
+            # entry is refreshed with the icon, once a minute, so an open menu is not torn down every second
+            icon.update_menu()
 
 WM_RBUTTONUP = 0x0205  # winuser.h
 
