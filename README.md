@@ -7,7 +7,7 @@ a sleep timer that puts the PC to sleep after a set time.
 
 It sits in the system tray (on macOS, the menu bar). Right-click the icon for the menu:
 
-![The tray menu while a sleep timer runs](docs/menu.png)
+![The tray menu above the KeepAwake icon in the taskbar, with a sleep timer at 45 minutes](docs/menu.png)
 
 - **Start** / **Stop** switch the app on and off.
 - **Force** keeps the PC awake outside working hours too.
