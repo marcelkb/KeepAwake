@@ -51,6 +51,7 @@ SLEEP_TIMER_PRESETS_MIN = config.get("sleep_timer_presets_min", [15, 30, 60, 90,
 
 # --- Sleep control ---
 working = True  # whether we keep the PC awake
+forced = False  # Force: awake regardless of the working hours (working is False then)
 last_state = None  # Track last applied state
 stop_event = threading.Event()
 worker_thread = None  # global
@@ -242,11 +243,13 @@ def on_start(icon, item):
     global working
     global last_state
     global state_icon
+    global forced
     logger.info("on_start")
     working = True
+    forced = False
     now = datetime.datetime.now()
     weekday = now.weekday()  # 0=Monday, 6=Sunday
-    if weekday < 5 and START_HOUR <= now.hour < END_HOUR and state_icon != ICON_WORKTIME:
+    if weekday < 5 and START_HOUR <= now.hour < END_HOUR:
         state_icon = ICON_WORKTIME
         desktop.prevent_sleep()
         last_state = "awake"
@@ -261,8 +264,10 @@ def on_force(icon, item):
     global working
     global last_state
     global state_icon
+    global forced
     logger.info("on_force")
     working = False
+    forced = True
     desktop.prevent_sleep()
     last_state = "awake"
     state_icon = ICON_FORCE
@@ -271,11 +276,15 @@ def on_force(icon, item):
 
 def on_stop(icon, item):
     global working
+    global forced
+    global last_state
     global state_icon
     logger.info("on_stop")
     working = False
+    forced = False
     state_icon = ICON_INACTIVE
     desktop.allow_sleep()
+    last_state = "normal"
     update_status(icon)
     logger.info("KeepAwake deactivated")
 
@@ -298,8 +307,15 @@ def update_status(icon):
     else:
         show_status(icon)  # win32 and GTK backends are thread safe
 
+def status_text():
+    if forced:
+        return "Forced awake"
+    if not working:
+        return "Stopped"
+    return "Running" if last_state is None else f"Running - {last_state.capitalize()}"
+
 def show_status(icon):
-    status = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
+    status = f"KeepAwake - {status_text()}"
     timer = sleep_timer_text()
     icon.title = f"{status}\n{timer}" if timer else status
     end = sleep_timer_end
