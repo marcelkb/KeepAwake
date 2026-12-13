@@ -290,6 +290,15 @@ def on_exit(icon, item):
 
 
 def update_status(icon):
+    """Callable from any thread: the timer and worker threads update the icon too."""
+    if sys.platform == "darwin":
+        # pystray's macOS backend calls AppKit from the calling thread, and AppKit is main thread only
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(show_status, icon)
+    else:
+        show_status(icon)  # win32 and GTK backends are thread safe
+
+def show_status(icon):
     status = f"KeepAwake - {'Running' if working else 'Stopped'}{'' if last_state is None else ' - ' + last_state.capitalize()}"
     timer = sleep_timer_text()
     icon.title = f"{status}\n{timer}" if timer else status
