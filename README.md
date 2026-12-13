@@ -1,52 +1,47 @@
-# KeepAwake 🖥️
+# KeepAwake
 
-![Python](https://img.shields.io/badge/Python-3.14%2B-blue.svg)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
-![Status](https://img.shields.io/badge/Status-Active-success.svg)
+A tray app for Windows, macOS and Linux that keeps the PC out of standby during working hours,
+Monday to Friday, 08:00 to 18:00 by default. On Windows it changes the plugged-in setting only, so
+on battery the usual timeout still applies. It also has
+a sleep timer that puts the PC to sleep after a set time.
 
-A lightweight **tray app for Windows, macOS and Linux** that prevents your PC from going into standby during working hours (on Windows: if connected to AC).  
-It runs silently in the system tray (macOS: the menu bar) with a coloured status icon and simple menu controls.
+It sits in the system tray (on macOS, the menu bar). Right-click the icon for the menu:
 
----
+![The tray menu while a sleep timer runs](docs/menu.png)
 
-## ✨ Features
-- 🟢 **Green icon with a sun** when supressing standby in working hours, 🟠 **orange icon with a clock** when active but not in working hours, 🔴 **red icon with pause bars** when stopped, 🔵 **blue icon with a lightning bolt** if awake is forced (even outside working hours). The icons have a transparent background, so they suit light and dark taskbars
-- ⏰ Keeps your PC awake **Monday–Friday, 08:00–18:00** (configurable)
-- 📜 Logging with [loguru](https://github.com/Delgan/loguru) (`keep_awake.log`, rotated daily)  
-- 🖱️ Tray menu options: **Start / Stop / Force / Sleep timer / Exit**  
-- 💤 **Sleep timer**: puts the PC to sleep after 15/30/60/90/120/240 min (presets configurable) or any number of minutes via **Custom...**. The countdown shows in the tray tooltip and at the top of the tray menu. While it runs, the tray icon turns into a purple disc with the minutes left (`4h` above 99 min) (seconds in yellow during the last minute). Works on Modern Standby (S0) PCs too
-- 🚀 Build into a standalone app with [PyInstaller](https://pyinstaller.org/)
+- **Start** / **Stop** switch the app on and off.
+- **Force** keeps the PC awake outside working hours too.
+- **Sleep timer** offers 15, 30, 60, 90, 120 and 240 minutes, or any number of minutes through
+  **Custom...**. While it runs, the time left shows at the top of the menu and in the tooltip.
 
-### How it keeps the PC awake
+## The tray icon
+
+| Icon | State | Tooltip |
+|---|---|---|
+| <img src="docs/icon-working-hours.png" width="32" alt="Green disc with a sun"> | Working hours, standby is blocked | `KeepAwake - Running - Awake` |
+| <img src="docs/icon-outside-hours.png" width="32" alt="Orange disc with a clock"> | Running, outside working hours, normal power settings | `KeepAwake - Running - Normal` |
+| <img src="docs/icon-stopped.png" width="32" alt="Red disc with pause bars"> | Stopped | `KeepAwake - Stopped` |
+| <img src="docs/icon-forced.png" width="32" alt="Blue disc with a lightning bolt"> | Forced awake | `KeepAwake - Forced awake` |
+| <img src="docs/icon-timer-minutes.png" width="32" alt="Purple disc showing 45"> <img src="docs/icon-timer-hours.png" width="32" alt="Purple disc showing 4h"> | Sleep timer running: minutes left, or hours above 99 minutes. In the last minute the seconds count down in yellow. | adds a second line with the time left |
+
+The icons have a transparent background, so they work on light and dark taskbars.
+
+## How it keeps the PC awake
+
 | | Awake | Sleep timer |
 |---|---|---|
-| Windows | sets the power plan's standby timeout to 0 (`powercfg`), restores `sleep_after_min` | Modern Standby (S0) aware, like the start menu |
+| Windows | sets the power plan's plugged-in standby timeout to 0 (`powercfg`), restores `sleep_after_min` | Modern Standby (S0) aware, like the start menu |
 | Linux | holds a systemd-logind inhibitor (`systemd-inhibit`) | `systemctl suspend` |
 | macOS | holds a `caffeinate -i` power assertion | `pmset sleepnow` |
 
-On Linux and macOS the lock ends with the app, even if it is killed. `sleep_after_min` and `disable_if_workstation_locked` only apply on Windows; there the system's own sleep settings stay as they are.
-The macOS app keeps `config.json` and its log in `~/Library/Application Support/KeepAwake`.
+On Linux and macOS the lock ends with the app, even if it is killed, and the system's own sleep
+settings stay as they are. `sleep_after_min` and `disable_if_workstation_locked` only apply on
+Windows.
 
----
+## Configuration
 
-## 📦 Requirements
-- Python **3.14+**
-- Dependencies:
-  - [loguru](https://github.com/Delgan/loguru)  
-  - [pystray](https://github.com/moses-palmer/pystray)  
-  - [Pillow](https://python-pillow.org/)  
-
-## ⚙️ Configuration (`config.json`)
-
-The behavior of **KeepAwake** can be customized using a simple `config.json` file located in the same folder as the script or executable.
-- start_hour: hour of the working week where the script should begin to avoid standby
-- end_hour: hour of the working week where the script should end the avoid of standby
-- sleep_after_min: configuration for the powerplan sleep after x minutes
-- check_interval_sec: seconds to wait to check again if the powerplan must be changed based on time
-- disable_if_workstation_locked: disables the function if workstation is locked, default is false
-- sleep_timer_presets_min: the countdowns (in minutes) offered in the "Sleep timer" menu, default is [15, 30, 60, 90, 120, 240]
-
-### Example `config.json`
+`config.json` sits next to the script or the executable. The macOS app keeps it, and its log, in
+`~/Library/Application Support/KeepAwake`.
 
 ```json
 {
@@ -59,9 +54,19 @@ The behavior of **KeepAwake** can be customized using a simple `config.json` fil
 }
 ```
 
-## 🚀 Run and build
+| Key | Meaning |
+|---|---|
+| `start_hour`, `end_hour` | Working hours on weekdays. Standby is blocked from `start_hour` until `end_hour`. |
+| `sleep_after_min` | Windows: the plugged-in standby timeout written back to the power plan outside working hours. |
+| `check_interval_sec` | How often the app checks whether working hours started or ended. The icon can lag by up to this long at the boundary. |
+| `disable_if_workstation_locked` | Windows: allow standby while the workstation is locked. Default `false`. |
+| `sleep_timer_presets_min` | The minutes offered in the Sleep timer menu. |
 
-Install with [uv](https://github.com/astral-sh/uv):
+The log goes to `keep_awake.log` and rotates daily.
+
+## Run and build
+
+Needs Python 3.14 and [uv](https://github.com/astral-sh/uv):
 
 ```bash
 uv sync                                        # venv with all dependencies
@@ -70,20 +75,22 @@ uv run pytest tests                            # tests
 uv run pyinstaller keep_awake.spec --noconfirm # build
 ```
 
-The build lands in `dist/`: the folder `keep_awake/` with `keep_awake.exe` on Windows, `keep_awake` on Linux, `KeepAwake.app` on macOS.
-Windows gets a folder, not a single exe: a onefile exe unpacks Python into `%TEMP%` and runs it from there, which antivirus heuristics flag (Norton: `IDP.HELU.PSD11`).
-The version in the exe's properties and the .app comes from `pyproject.toml`, or from `KEEPAWAKE_VERSION` (CI sets it from the tag).
+The build goes to `dist/`: the folder `keep_awake/` with `keep_awake.exe` on Windows, `keep_awake`
+on Linux, `KeepAwake.app` on macOS.
+
+Windows gets a folder rather than a single exe. A onefile exe unpacks Python into `%TEMP%` and runs
+it from there, which antivirus heuristics flag (Norton: `IDP.HELU.PSD11`). The version in the exe's
+properties and in the .app comes from `pyproject.toml`, or from `KEEPAWAKE_VERSION`, which CI sets
+from the tag.
 
 On Linux, building PyGObject needs `libgirepository-2.0-dev libcairo2-dev pkg-config`, and the tray
-needs `gir1.2-ayatanaappindicator3-0.1` (GNOME also needs the AppIndicator extension).
+needs `gir1.2-ayatanaappindicator3-0.1`. GNOME also needs the AppIndicator extension. The Linux
+build needs GLib 2.80 or newer (Ubuntu 24.04 and later).
 
 ### CI
 
-`.github/workflows/build.yml` runs the tests on Windows, macOS and Linux for every push. Started by
-hand (Actions → build → Run workflow), it also builds all four downloads (Windows, macOS Apple
-silicon, Linux x86_64 and arm64), starts each once and keeps them as the run's artifacts. A `v*` tag
-publishes them as a GitHub release with `SHA256SUMS`.
-
-## Preview
-  <img width="150" height="96" alt="image" src="https://github.com/user-attachments/assets/54e8d67b-0f16-42ce-92c1-f5883492a729" />
-
+`.github/workflows/build.yml` runs the tests on Windows, macOS and Linux for every push to `main`.
+For a pull request, or when started by hand (Actions → build → Run workflow), it also builds the
+four downloads (Windows, macOS on Apple silicon, Linux x86_64 and arm64), starts each once and
+keeps them as the run's artifacts. A `v*` tag publishes them as a GitHub release with
+`SHA256SUMS`.
